@@ -1,0 +1,688 @@
+<!DOCTYPE html>
+<html xmlns:th="http://www.thymeleaf.org" lang="en" data-bs-theme="dark">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>CINEPRO — Book Movie Tickets Online</title>
+    <script>
+        /* Saved theme is applied before CSS loads, so there is no flash of the wrong mode. */
+        (function () {
+            var t = localStorage.getItem('cinepro-theme');
+            if (t !== 'light' && t !== 'dark') t = 'dark';
+            document.documentElement.setAttribute('data-bs-theme', t);
+        })();
+    </script>
+    <!-- Vendored locally so the portal works offline on Windows, macOS and Linux -->
+    <link href="/vendor/bootstrap.min.css" rel="stylesheet">
+    <style>
+        :root, [data-bs-theme="dark"] {
+            --bg: #0b0d13; --card: #151923; --panel: #0b0d13; --line: #262d3d;
+            --text: #f8fafc; --muted: #94a3b8; --screen: #e50914;
+        }
+        [data-bs-theme="light"] {
+            --bg: #f3f5f9; --card: #ffffff; --panel: #f8fafc; --line: #d7dce5;
+            --text: #111827; --muted: #556274; --screen: #e50914;
+        }
+        body { background-color: var(--bg); color: var(--text); font-family: system-ui, -apple-system, "Segoe UI", sans-serif; }
+        .navbar { background: var(--card); border-bottom: 1px solid var(--line); color: var(--text); }
+        .navbar .navbar-brand span { color: var(--muted); }
+        .movie-card { background: var(--card); border: 1px solid var(--line); border-radius: 14px; transition: transform .2s; }
+        .movie-card:hover { transform: translateY(-4px); border-color: var(--screen); }
+        .panel { background: var(--panel); border: 1px solid var(--line); border-radius: 12px; }
+        .screen-bar { height: 8px; width: 65%; margin: 20px auto 4px; background: linear-gradient(90deg, transparent, var(--screen), transparent); border-radius: 99px; }
+        .seat { height: 50px; margin: 5px; border-radius: 8px; border: none; font-weight: 600; font-size: 0.78rem; color: #fff; }
+        .seat-STANDARD { width: 62px; background: #334155; }
+        .seat-VIP { width: 62px; background: #7c3aed; }
+        /* Couple seat is twice as wide as a normal seat */
+        .seat-COUPLE { width: 130px; background: #db2777; }
+        .seat-booked { background: var(--line) !important; color: var(--muted) !important; cursor: not-allowed; text-decoration: line-through; }
+        .seat-locked { opacity: .45; filter: grayscale(.7); cursor: not-allowed; }
+        .seat-active { outline: 3px solid #22c55e; transform: scale(1.07); }
+        .zone-label { width: 100%; margin: 12px 0 2px; font-size: .78rem; letter-spacing: .08em; color: var(--muted); }
+        .badge-demo { white-space: normal; }
+        .account-pill { background: var(--panel); border: 1px solid var(--line); border-radius: 99px; padding: 6px 14px; }
+        .snack-box { background: var(--panel); border: 1px solid var(--line); border-radius: 10px; padding: 8px 10px; }
+        .vip-perk { background: linear-gradient(120deg, #4c1d95, #1e1b4b); border: 1px solid #6d28d9; }
+    </style>
+</head>
+<body>
+
+<nav class="navbar sticky-top px-4 py-3">
+    <a class="navbar-brand fw-bold fs-4 text-danger" href="/">CINEPRO <span class="fw-light">WEB</span></a>
+    <div class="d-flex gap-2 align-items-center">
+        <button id="themeToggle" class="btn btn-outline-secondary btn-sm" onclick="toggleTheme()" title="Toggle dark / light mode">☀ Light</button>
+        <div id="accountArea" class="d-flex gap-2 align-items-center">
+            <button class="btn btn-outline-secondary btn-sm" data-bs-toggle="modal" data-bs-target="#loginModal">Login</button>
+            <button class="btn btn-danger btn-sm" data-bs-toggle="modal" data-bs-target="#registerModal">Create Account</button>
+        </div>
+    </div>
+</nav>
+
+<div class="container py-5">
+    <div class="d-flex justify-content-between align-items-center mb-4 flex-wrap gap-2">
+        <h3 class="fw-bold mb-0">Now Showing</h3>
+        <span class="badge text-bg-secondary badge-demo">
+            50 seats/hall in 3 zones · VIP nearest the screen · Student 20% off · Normal standard · VIP 20% premium ·
+            VIP seat: 200,000đ/year membership or 150,000đ/person pass · 18+ needs Student ID or Citizen ID
+        </span>
+    </div>
+
+    <div class="row g-4 mb-5">
+        <div class="col-md-4" th:each="movie : ${movies}">
+            <div class="movie-card p-4 h-100 d-flex flex-column justify-content-between">
+                <div>
+                    <div class="d-flex justify-content-between align-items-center mb-2">
+                        <span class="badge bg-danger" th:text="${movie.ageRating} + '+'">13+</span>
+                        <small class="text-secondary" th:text="${movie.durationMinutes} + ' mins'">120 mins</small>
+                    </div>
+                    <h5 class="fw-bold" th:text="${movie.title}">Movie Title</h5>
+                    <p class="text-secondary small" th:text="${movie.genre}">Genre</p>
+                </div>
+                <div>
+                    <p class="small text-uppercase text-secondary mb-2">Select Showtime:</p>
+                    <div class="d-flex flex-wrap gap-2">
+                        <button th:each="st : ${showtimes}"
+                                th:if="${st.movie.movieId == movie.movieId}"
+                                th:data-stid="${st.showtimeId}"
+                                th:data-title="${movie.title}"
+                                th:data-room="${st.room.roomName}"
+                                th:data-price="${st.basePrice}"
+                                th:data-age="${movie.ageRating}"
+                                th:data-vip-only="${st.vipOnly}"
+                                onclick="openSeatSelector(this)"
+                                class="btn btn-outline-secondary btn-sm"
+                                th:classappend="${st.vipOnly} ? ' btn-outline-warning' : ''">
+                            <span th:text="${#temporals.format(st.startTime, 'HH:mm dd/MM')}">19:30</span>
+                            (<span th:text="${st.room.roomName}">Hall 1</span>)
+                            <span th:if="${st.vipOnly}" class="badge text-bg-warning">VIP EARLY ACCESS</span>
+                        </button>
+                    </div>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <div id="bookingSection" class="card panel p-4 d-none">
+        <div class="row g-4">
+            <div class="col-lg-7 text-center">
+                <h4 id="selectedMovieTitle" class="fw-bold mb-1">Movie</h4>
+                <p id="selectedShowtimeInfo" class="text-secondary small">Room | Base Price</p>
+                <div class="screen-bar"></div>
+                <small class="text-secondary">SCREEN — this side of the hall</small>
+
+                <div id="seatContainer" class="d-flex flex-wrap justify-content-center mt-3 mx-auto" style="max-width: 620px;"></div>
+
+                <button class="btn btn-outline-secondary btn-sm mt-3" onclick="refreshSeats()">Refresh seat map</button>
+
+                <div class="d-flex justify-content-center gap-3 mt-4 small text-secondary flex-wrap">
+                    <span><span class="badge" style="background:#7c3aed">&nbsp;</span> VIP (front, +30,000đ)</span>
+                    <span><span class="badge" style="background:#db2777">&nbsp;</span> Couple / 2 guests (+60,000đ)</span>
+                    <span><span class="badge" style="background:#334155">&nbsp;</span> Standard (back)</span>
+                    <span><span class="badge" style="background:#1e293b">&nbsp;</span> Booked</span>
+                </div>
+                <p id="vipNote" class="small text-warning mt-2 mb-0 d-none">
+                    VIP seats need a 200,000đ/year membership or a 150,000đ/person one-time pass.
+                </p>
+            </div>
+
+            <div class="col-lg-5 border-start border-secondary ps-lg-4">
+                <h5 class="fw-bold mb-3">Customer Checkout</h5>
+                <div id="accountBox" class="panel p-3 mb-3">
+                    <div class="small text-secondary">Booking as</div>
+                    <div class="fw-bold" id="bookingAccount">Not signed in</div>
+                    <button class="btn btn-outline-secondary btn-sm mt-2" data-bs-toggle="modal" data-bs-target="#loginModal">Login / Switch account</button>
+                </div>
+
+                <!-- Student ID: just an input box, no title label -->
+                <div id="studentIdGroup" class="mb-3 d-none">
+                    <input id="studentId" class="form-control" placeholder="Enter your student ID" aria-label="Student ID">
+                </div>
+
+                <div id="ageCheckGroup" class="mb-3 d-none">
+                    <div class="small text-secondary mb-1">18+ film — legal ID confirmation</div>
+                    <input id="idNumber" class="form-control mb-2" placeholder="Student ID or Citizen ID (CCCD)" aria-label="Student ID or Citizen ID">
+                    <div class="form-check p-2 rounded panel">
+                        <input class="form-check-input" type="checkbox" id="idVerified">
+                        <label class="form-check-label small" for="idVerified">
+                            I confirm I am <strong>18 or older</strong> and will present this ID at the door.
+                        </label>
+                    </div>
+                </div>
+
+                <div id="vipPassGroup" class="form-check mb-3 p-3 rounded panel d-none">
+                    <input class="form-check-input" type="checkbox" id="vipPass" onchange="updateTotal()">
+                    <label class="form-check-label small" for="vipPass">
+                        Add a <strong>one-time VIP pass — 150,000đ/person</strong> to use the VIP zone today.
+                        <span class="d-block text-secondary">Members pay nothing extra; annual membership is 200,000đ/year.</span>
+                    </label>
+                </div>
+
+                <div class="mb-3">
+                    <div class="small text-secondary mb-2">Drinks &amp; Snacks <span class="text-secondary">(optional)</span></div>
+                    <div class="row g-2">
+                        <div class="col-6"><div class="snack-box d-flex justify-content-between align-items-center gap-1">
+                            <span class="small">Cola<br><span class="text-secondary">25,000đ</span></span>
+                            <input type="number" class="form-control form-control-sm" style="width:66px" min="0" max="20" value="0" data-snack="COLA" data-price="25000" aria-label="Cola quantity" oninput="updateTotal()">
+                        </div></div>
+                        <div class="col-6"><div class="snack-box d-flex justify-content-between align-items-center gap-1">
+                            <span class="small">Pepsi<br><span class="text-secondary">25,000đ</span></span>
+                            <input type="number" class="form-control form-control-sm" style="width:66px" min="0" max="20" value="0" data-snack="PEPSI" data-price="25000" aria-label="Pepsi quantity" oninput="updateTotal()">
+                        </div></div>
+                        <div class="col-6"><div class="snack-box d-flex justify-content-between align-items-center gap-1">
+                            <span class="small">Popcorn<br><span class="text-secondary">Traditional 35,000đ</span></span>
+                            <input type="number" class="form-control form-control-sm" style="width:66px" min="0" max="20" value="0" data-snack="POPCORN_CLASSIC" data-price="35000" aria-label="Traditional popcorn quantity" oninput="updateTotal()">
+                        </div></div>
+                        <div class="col-6"><div class="snack-box d-flex justify-content-between align-items-center gap-1">
+                            <span class="small">Popcorn<br><span class="text-secondary">Cheese 45,000đ</span></span>
+                            <input type="number" class="form-control form-control-sm" style="width:66px" min="0" max="20" value="0" data-snack="POPCORN_CHEESE" data-price="45000" aria-label="Cheese popcorn quantity" oninput="updateTotal()">
+                        </div></div>
+                    </div>
+                </div>
+
+                <div class="panel p-3 mb-3">
+                    <div class="d-flex justify-content-between"><span>Seat:</span><strong id="lblSeat">None</strong></div>
+                    <div class="d-flex justify-content-between"><span>Zone:</span><strong id="lblType">-</strong></div>
+                    <div class="d-flex justify-content-between"><span>Account Tier:</span><strong id="lblTier">-</strong></div>
+                    <div class="d-flex justify-content-between"><span>Ticket:</span><strong id="lblTicket">0 VND</strong></div>
+                    <div class="d-flex justify-content-between"><span>VIP Pass:</span><strong id="lblVipPass">0 VND</strong></div>
+                    <div class="d-flex justify-content-between"><span>Drinks &amp; Snacks:</span><strong id="lblSnacks">0 VND</strong></div>
+                    <div class="d-flex justify-content-between mt-2 fs-5">
+                        <span>Order Total:</span>
+                        <strong class="text-success" id="lblTotal">0 VND</strong>
+                    </div>
+                    <small class="text-secondary">Ticket = (base + seat surcharge) × tier factor. VIP seats need a membership or a pass.</small>
+                </div>
+                <div class="mb-3">
+                    <label class="form-label small" for="payMethod">Payment Method</label>
+                    <select id="payMethod" class="form-select">
+                        <option value="EWALLET">E-Wallet (MoMo / ZaloPay)</option>
+                        <option value="BANK_TRANSFER">Bank Transfer (VietQR)</option>
+                        <option value="CASH">Cash at counter</option>
+                    </select>
+                </div>
+                <button id="payButton" class="btn btn-danger w-100 py-2 fw-bold" onclick="submitBooking()">Pay &amp; Get E-Ticket</button>
+                <div id="ticketReceipt" class="alert alert-success mt-3 d-none"></div>
+                <div id="checkoutError" class="alert alert-warning mt-3 d-none"></div>
+            </div>
+        </div>
+    </div>
+</div>
+
+<!-- Login Modal -->
+<div class="modal fade" id="loginModal" tabindex="-1">
+    <div class="modal-dialog">
+        <div class="modal-content">
+            <div class="modal-header">
+                <h5 class="modal-title">Login to your account</h5>
+                <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Close"></button>
+            </div>
+            <div class="modal-body">
+                <input id="loginEmail" type="email" class="form-control mb-2" placeholder="Email" value="student@gmail.com">
+                <input id="loginPass" type="password" class="form-control mb-2" placeholder="Password" value="123456">
+                <div id="loginMessage" class="small"></div>
+                <div class="small text-secondary mt-2">Demo: student@gmail.com / 123456 (Student) · vip@gmail.com / 123456 (VIP) · user@gmail.com / 123456 (Normal)</div>
+            </div>
+            <div class="modal-footer">
+                <button class="btn btn-danger w-100" onclick="login()">Login</button>
+            </div>
+        </div>
+    </div>
+</div>
+
+<!-- Registration Modal -->
+<div class="modal fade" id="registerModal" tabindex="-1">
+    <div class="modal-dialog">
+        <div class="modal-content">
+            <div class="modal-header">
+                <h5 class="modal-title">Create Customer Account</h5>
+                <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Close"></button>
+            </div>
+            <div class="modal-body">
+                <input id="regName" class="form-control mb-2" placeholder="Full Name">
+                <input id="regPhone" class="form-control mb-2" placeholder="Phone Number">
+                <input id="regEmail" type="email" class="form-control mb-2" placeholder="Email">
+                <input id="regPass" type="password" class="form-control mb-2" placeholder="Password (min 6 characters)">
+                <input id="regStudentId" class="form-control mb-2 d-none" placeholder="Student ID (required for student accounts)" aria-label="Student ID">
+                <select id="regType" class="form-select" onchange="toggleStudentField()">
+                    <option value="NORMAL">Normal Customer</option>
+                    <option value="STUDENT">Student (20% Discount)</option>
+                </select>
+                <div id="regMessage" class="small mt-2"></div>
+                <div class="small text-secondary mt-2">Want VIP seats? Register here, then subscribe to VIP in the Membership panel (200,000đ/year).</div>
+            </div>
+            <div class="modal-footer">
+                <button class="btn btn-danger w-100" onclick="registerCustomer()">Register &amp; Login</button>
+            </div>
+        </div>
+    </div>
+</div>
+
+<!-- Membership Modal -->
+<div class="modal fade" id="membershipModal" tabindex="-1">
+    <div class="modal-dialog modal-lg">
+        <div class="modal-content">
+            <div class="modal-header">
+                <h5 class="modal-title">Your CINEPRO Membership</h5>
+                <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Close"></button>
+            </div>
+            <div class="modal-body">
+                <div class="row g-3">
+                    <div class="col-md-6">
+                        <div class="panel p-3 h-100">
+                            <div class="d-flex justify-content-between align-items-center mb-2">
+                                <span class="text-secondary small">Current tier</span>
+                                <strong id="membershipTier" class="fs-5 text-danger">-</strong>
+                            </div>
+                            <div class="d-flex justify-content-between align-items-center mb-2">
+                                <span class="text-secondary small">Status</span>
+                                <strong id="membershipStatus">-</strong>
+                            </div>
+                            <div class="d-flex justify-content-between align-items-center mb-3">
+                                <span class="text-secondary small">Valid until</span>
+                                <strong id="membershipUntil">-</strong>
+                            </div>
+                            <div class="d-flex justify-content-between align-items-center mb-3">
+                                <span class="text-secondary small">Loyalty points</span>
+                                <strong id="membershipPoints">0</strong>
+                            </div>
+                            <p class="small text-secondary mb-1">Your benefits</p>
+                            <ul id="membershipBenefits" class="small mb-0"></ul>
+                        </div>
+                    </div>
+                    <div class="col-md-6">
+                        <div class="vip-perk p-3 h-100 rounded">
+                            <h6 class="fw-bold text-warning mb-2">VIP Exclusive Offers</h6>
+                            <ul id="vipOffers" class="small mb-3"></ul>
+                            <div class="small mb-2">Annual membership: <strong>200,000đ / year</strong></div>
+                            <div class="small text-secondary mb-3">Or buy a one-time VIP pass for 150,000đ/person whenever you book a VIP seat.</div>
+                            <select id="memberPayMethod" class="form-select form-select-sm mb-2">
+                                <option value="EWALLET">E-Wallet (MoMo / ZaloPay)</option>
+                                <option value="BANK_TRANSFER">Bank Transfer (VietQR)</option>
+                                <option value="CASH">Cash at counter</option>
+                            </select>
+                            <button id="subscribeBtn" class="btn btn-warning w-100 fw-bold" onclick="subscribeMembership()">Subscribe / Renew — 200,000đ</button>
+                        </div>
+                    </div>
+                </div>
+                <div id="membershipMessage" class="small mt-3"></div>
+            </div>
+            <div class="modal-footer">
+                <button type="button" class="btn btn-outline-secondary w-100" data-bs-dismiss="modal">Close</button>
+            </div>
+        </div>
+    </div>
+</div>
+
+<script src="/vendor/bootstrap.bundle.min.js"></script>
+<script>
+    let currentShowtimeId = null;
+    let currentBasePrice = 0;
+    let currentSurcharge = 0;
+    let currentAge = 0;
+    let currentVipOnly = false;
+    let chosenSeat = null;
+    let chosenSeatType = null;
+    let loggedIn = false;
+    let account = null;
+    const TIER_FACTOR = { NORMAL: 1, STUDENT: 0.8, VIP: 1.2 };
+    const VIP_PASS_FEE = 150000;
+    let tierFactor = 1;
+
+    const money = value => Number(value).toLocaleString('vi-VN') + ' VND';
+    const esc = value => String(value).replace(/[&<>"']/g, c =>
+        ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+
+    function applyTheme(theme) {
+        document.documentElement.setAttribute('data-bs-theme', theme);
+        localStorage.setItem('cinepro-theme', theme);
+        const btn = document.getElementById('themeToggle');
+        if (btn) btn.textContent = theme === 'dark' ? '☀ Light' : '🌙 Dark';
+    }
+    function toggleTheme() {
+        applyTheme(document.documentElement.getAttribute('data-bs-theme') === 'dark' ? 'light' : 'dark');
+    }
+    applyTheme(document.documentElement.getAttribute('data-bs-theme') || 'dark');
+
+    async function getJson(url, options) {
+        const res = await fetch(url, options);
+        if (!res.ok) throw new Error('Server returned HTTP ' + res.status);
+        return res.json();
+    }
+
+    function toggleStudentField() {
+        const isStudent = document.getElementById('regType').value === 'STUDENT';
+        document.getElementById('regStudentId').classList.toggle('d-none', !isStudent);
+    }
+
+    function vipAllowed() {
+        return loggedIn && account && account.membershipActive;
+    }
+
+    function applyEarlyAccessVisibility() {
+        document.querySelectorAll('[data-vip-only]').forEach(btn => {
+            const hidden = btn.dataset.vipOnly === 'true' && !vipAllowed();
+            btn.classList.toggle('d-none', hidden);
+        });
+    }
+
+    function renderAccount() {
+        const area = document.getElementById('accountArea');
+        if (loggedIn) {
+            const vipBadge = account.membershipActive ? ' · VIP ACTIVE' : '';
+            area.innerHTML = '<span class="account-pill small">' + esc(account.name) + ' · ' +
+                esc(account.customerType) + vipBadge + ' · ' + Number(account.points || 0) + ' pts</span>' +
+                '<button class="btn btn-outline-warning btn-sm" data-bs-toggle="modal" ' +
+                'data-bs-target="#membershipModal" onclick="loadMembership()">Membership</button>' +
+                '<button class="btn btn-outline-secondary btn-sm" onclick="logout()">Logout</button>';
+            document.getElementById('bookingAccount').innerText = account.name + ' (' + account.customerType +
+                (account.membershipActive ? ', VIP active' : '') + ') — ' + Number(account.points || 0) + ' points';
+        } else {
+            area.innerHTML = '<button class="btn btn-outline-secondary btn-sm" data-bs-toggle="modal" data-bs-target="#loginModal">Login</button>' +
+                '<button class="btn btn-danger btn-sm" data-bs-toggle="modal" data-bs-target="#registerModal">Create Account</button>';
+            document.getElementById('bookingAccount').innerText = 'Not signed in — please login';
+        }
+        applyEarlyAccessVisibility();
+        updateConditionalFields();
+    }
+
+    async function loadAccount() {
+        try {
+            const me = await getJson('/api/me');
+            loggedIn = !!me.loggedIn;
+            account = loggedIn ? me : null;
+            tierFactor = loggedIn ? (TIER_FACTOR[me.customerType] || 1) : 1;
+            if (loggedIn && me.studentId) document.getElementById('studentId').value = me.studentId;
+        } catch (err) {
+            loggedIn = false;
+            account = null;
+            tierFactor = 1;
+        }
+        renderAccount();
+        updateTotal();
+        if (currentShowtimeId) await refreshSeats();
+    }
+
+    async function login() {
+        const msg = document.getElementById('loginMessage');
+        try {
+            const data = await getJson('/api/login', {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({
+                    email: document.getElementById('loginEmail').value.trim(),
+                    password: document.getElementById('loginPass').value
+                })
+            });
+            msg.textContent = data.message;
+            msg.className = 'small ' + (data.success ? 'text-success' : 'text-warning');
+            if (data.success) {
+                await loadAccount();
+                bootstrap.Modal.getInstance(document.getElementById('loginModal')).hide();
+            }
+        } catch (err) {
+            msg.textContent = 'Login failed: ' + err.message;
+            msg.className = 'small text-warning';
+        }
+    }
+
+    async function logout() {
+        await getJson('/api/logout', { method: 'POST' });
+        await loadAccount();
+    }
+
+    async function registerCustomer() {
+        const message = document.getElementById('regMessage');
+        try {
+            const data = await getJson('/api/register', {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({
+                    fullName: document.getElementById('regName').value.trim(),
+                    phone: document.getElementById('regPhone').value.trim(),
+                    email: document.getElementById('regEmail').value.trim(),
+                    password: document.getElementById('regPass').value,
+                    customerType: document.getElementById('regType').value,
+                    studentId: document.getElementById('regStudentId').value.trim()
+                })
+            });
+            message.textContent = data.message;
+            message.className = 'small mt-2 ' + (data.success ? 'text-success' : 'text-warning');
+            if (data.success) {
+                await loadAccount();
+                setTimeout(() => bootstrap.Modal.getInstance(document.getElementById('registerModal')).hide(), 800);
+            }
+        } catch (err) {
+            message.textContent = 'Registration failed: ' + err.message;
+            message.className = 'small mt-2 text-warning';
+        }
+    }
+
+    async function loadMembership() {
+        try {
+            const m = await getJson('/api/membership');
+            document.getElementById('membershipTier').innerText = m.loggedIn ? m.customerType : '-';
+            document.getElementById('membershipStatus').innerText = m.loggedIn
+                ? (m.active ? 'ACTIVE' : 'NOT ACTIVE') : '-';
+            document.getElementById('membershipUntil').innerText = m.loggedIn ? m.membershipUntil : '-';
+            document.getElementById('membershipPoints').innerText = m.loggedIn ? Number(m.points || 0) : 0;
+            document.getElementById('membershipBenefits').innerHTML =
+                (m.benefits || []).map(b => '<li>' + esc(b) + '</li>').join('');
+            document.getElementById('vipOffers').innerHTML =
+                (m.exclusiveOffers || []).map(b => '<li>' + esc(b) + '</li>').join('');
+            document.getElementById('subscribeBtn').classList.toggle('d-none', !m.canSubscribe);
+        } catch (err) {
+            document.getElementById('membershipMessage').textContent = 'Could not load membership: ' + err.message;
+        }
+    }
+
+    async function subscribeMembership() {
+        const msg = document.getElementById('membershipMessage');
+        try {
+            const data = await getJson('/api/membership/subscribe', {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({ method: document.getElementById('memberPayMethod').value })
+            });
+            msg.textContent = data.message;
+            msg.className = 'small ' + (data.success ? 'text-success' : 'text-warning');
+            if (data.success) {
+                await loadAccount();
+                await loadMembership();
+            }
+        } catch (err) {
+            msg.textContent = 'Subscription failed: ' + err.message;
+            msg.className = 'small text-warning';
+        }
+    }
+
+    function updateConditionalFields() {
+        const needsStudentId = loggedIn && account && account.customerType === 'STUDENT';
+        document.getElementById('studentIdGroup').classList.toggle('d-none', !needsStudentId);
+        document.getElementById('ageCheckGroup').classList.toggle('d-none', currentAge < 18);
+        const showVipPass = chosenSeatType === 'VIP' && !vipAllowed();
+        document.getElementById('vipPassGroup').classList.toggle('d-none', !showVipPass);
+        document.getElementById('lblTier').innerText = loggedIn ? account.customerType : '-';
+        document.getElementById('vipNote').classList.toggle('d-none', vipAllowed());
+    }
+
+    async function openSeatSelector(btn) {
+        currentShowtimeId = btn.dataset.stid;
+        currentBasePrice = parseFloat(btn.dataset.price);
+        currentAge = parseInt(btn.dataset.age || '0', 10);
+        currentVipOnly = btn.dataset.vipOnly === 'true';
+        chosenSeat = null;
+        chosenSeatType = null;
+        currentSurcharge = 0;
+        document.getElementById('bookingSection').classList.remove('d-none');
+        document.getElementById('selectedMovieTitle').innerText = btn.dataset.title +
+            (currentAge >= 18 ? '  [18+]' : '') + (currentVipOnly ? '  [VIP PREVIEW]' : '');
+        document.getElementById('selectedShowtimeInfo').innerText =
+            btn.dataset.room + ' • Base Price: ' + money(currentBasePrice);
+        document.getElementById('ticketReceipt').classList.add('d-none');
+        document.getElementById('checkoutError').classList.add('d-none');
+        document.getElementById('idVerified').checked = false;
+        document.getElementById('idNumber').value = '';
+        document.getElementById('vipPass').checked = false;
+        updateConditionalFields();
+        updateTotal();
+        await refreshSeats();
+    }
+
+    async function refreshSeats() {
+        if (!currentShowtimeId) return;
+        try {
+            const seats = await getJson('/api/showtimes/' + encodeURIComponent(currentShowtimeId) + '/seats');
+            const container = document.getElementById('seatContainer');
+            container.innerHTML = '';
+            chosenSeat = null;
+            chosenSeatType = null;
+            currentSurcharge = 0;
+            document.getElementById('lblSeat').innerText = 'None';
+            document.getElementById('lblType').innerText = '-';
+            updateConditionalFields();
+            updateTotal();
+            let lastZone = null;
+            seats.forEach(s => {
+                if (s.zoneLabel !== lastZone) {
+                    lastZone = s.zoneLabel;
+                    const header = document.createElement('div');
+                    header.className = 'zone-label';
+                    header.innerText = '— ' + s.zoneLabel + ' —';
+                    container.appendChild(header);
+                }
+                const b = document.createElement('button');
+                b.innerHTML = esc(s.seatNumber) + '<br><small>' + esc(s.seatType) + '</small>';
+                b.className = 'seat seat-' + s.seatType + (s.booked ? ' seat-booked' : '');
+                b.disabled = s.booked;
+                b.title = s.seatType + ' surcharge: ' + money(s.surcharge);
+                b.onclick = () => {
+                    document.querySelectorAll('.seat').forEach(el => el.classList.remove('seat-active'));
+                    b.classList.add('seat-active');
+                    chosenSeat = s.seatNumber;
+                    chosenSeatType = s.seatType;
+                    currentSurcharge = Number(s.surcharge) || 0;
+                    document.getElementById('lblSeat').innerText = s.seatNumber;
+                    document.getElementById('lblType').innerText = s.zoneLabel;
+                    updateConditionalFields();
+                    updateTotal();
+                };
+                container.appendChild(b);
+            });
+        } catch (err) {
+            showError('Could not load seats: ' + err.message);
+        }
+    }
+
+    function snackTotal() {
+        let total = 0;
+        document.querySelectorAll('[data-snack]').forEach(el => {
+            const qty = Math.max(0, Math.min(20, parseInt(el.value, 10) || 0));
+            total += qty * Number(el.dataset.price || 0);
+        });
+        return total;
+    }
+
+    function collectSnacks() {
+        const result = {};
+        document.querySelectorAll('[data-snack]').forEach(el => {
+            const qty = Math.max(0, Math.min(20, parseInt(el.value, 10) || 0));
+            if (qty > 0) result[el.dataset.snack] = String(qty);
+        });
+        return result;
+    }
+
+    function currentVipPassFee() {
+        return chosenSeatType === 'VIP' && !vipAllowed() && document.getElementById('vipPass').checked
+            ? VIP_PASS_FEE : 0;
+    }
+
+    function updateTotal() {
+        const ticket = Math.round((currentBasePrice + currentSurcharge) * tierFactor);
+        const passFee = currentVipPassFee();
+        const snacks = snackTotal();
+        document.getElementById('lblTicket').innerText = money(ticket);
+        document.getElementById('lblVipPass').innerText = money(passFee);
+        document.getElementById('lblSnacks').innerText = money(snacks);
+        document.getElementById('lblTotal').innerText = money(ticket + passFee + snacks);
+    }
+
+    function showError(message) {
+        const box = document.getElementById('checkoutError');
+        box.textContent = message;
+        box.classList.remove('d-none');
+    }
+
+    async function submitBooking() {
+        if (!loggedIn) {
+            showError('Please login to your account before booking.');
+            new bootstrap.Modal(document.getElementById('loginModal')).show();
+            return;
+        }
+        if (!chosenSeat) return showError('Please select an available seat.');
+        if (currentAge >= 18) {
+            if (!document.getElementById('idVerified').checked) {
+                return showError('This film is rated 18+. Confirm you are 18 or older.');
+            }
+            if (!document.getElementById('idNumber').value.trim()) {
+                return showError('Enter your Student ID or Citizen ID (CCCD) for this 18+ film.');
+            }
+        }
+        if (chosenSeatType === 'VIP' && !vipAllowed() && !document.getElementById('vipPass').checked) {
+            return showError('Select the one-time VIP pass (150,000đ/person) or subscribe to VIP membership.');
+        }
+
+        const button = document.getElementById('payButton');
+        button.disabled = true;
+        try {
+            const data = await getJson('/api/checkout', {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({
+                    showtimeId: currentShowtimeId,
+                    seatNumber: chosenSeat,
+                    studentId: document.getElementById('studentId').value.trim(),
+                    idVerified: document.getElementById('idVerified').checked ? 'true' : 'false',
+                    idNumber: document.getElementById('idNumber').value.trim(),
+                    vipPass: document.getElementById('vipPass').checked ? 'true' : 'false',
+                    method: document.getElementById('payMethod').value,
+                    concessions: collectSnacks()
+                })
+            });
+            if (!data.success) {
+                showError('Booking failed: ' + data.message);
+                await refreshSeats();
+                return;
+            }
+            document.getElementById('checkoutError').classList.add('d-none');
+            const snacks = (data.snacks || []).map(s => esc(s.name) + ' x' + s.quantity).join(', ');
+            const receipt = document.getElementById('ticketReceipt');
+            receipt.innerHTML = '<strong>E-Ticket Confirmed!</strong><br>' +
+                'Ticket ID: <code>' + esc(data.ticketId) + '</code> | Payment: <code>' + esc(data.paymentId) + '</code><br>' +
+                'Movie: ' + esc(data.movie) + ' | Room: ' + esc(data.room) + '<br>' +
+                'Seat: ' + esc(data.seat) + ' (' + esc(data.seatType) + ', ' + esc(data.customerType) + ' rate)<br>' +
+                (data.studentId ? 'Student ID: ' + esc(data.studentId) + '<br>' : '') +
+                (data.idNumber ? '18+ ID shown: ' + esc(data.idNumber) + '<br>' : '') +
+                (snacks ? 'Drinks & snacks: ' + snacks + '<br>' : '') +
+                'Ticket: ' + money(data.finalPrice) + '<br>' +
+                (data.vipPassFee ? 'One-time VIP pass: ' + money(data.vipPassFee) + '<br>' : '') +
+                'Drinks & snacks: ' + money(data.snackTotal) + '<br>' +
+                'Order Total: <strong>' + money(data.orderTotal) + '</strong><br>' +
+                (data.pointsEarned ? '+' + data.pointsEarned + ' loyalty points (balance: ' + data.loyaltyPoints + ')' : '');
+            receipt.classList.remove('d-none');
+            document.getElementById('studentId').value = '';
+            document.getElementById('idNumber').value = '';
+            await refreshSeats();
+            await loadAccount();
+        } catch (err) {
+            showError('Booking failed: ' + err.message);
+            await refreshSeats();
+        } finally {
+            button.disabled = false;
+        }
+    }
+
+    toggleStudentField();
+    loadAccount();
+</script>
+</body>
+</html>
